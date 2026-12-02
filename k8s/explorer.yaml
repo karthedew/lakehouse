@@ -1,0 +1,73 @@
+# The lakehouse explorer: the web app and the Icechunk inspector it calls.
+# WEB_IMAGE / INSPECTOR_IMAGE / EXPLORER_CATALOG_LIST / EXPLORER_REALM_LIST are replaced by up.sh.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inspector
+  namespace: lakehouse
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: inspector}}
+  template:
+    metadata: {labels: {app: inspector}}
+    spec:
+      containers:
+        - name: inspector
+          image: INSPECTOR_IMAGE
+          imagePullPolicy: Never
+          env:
+            # Polaris vends the endpoint that laptops use; inside the cluster RustFS is here.
+            - {name: INSPECTOR_S3_ENDPOINT, value: "http://rustfs:9000"}
+          ports: [{containerPort: 8090}]
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8090}
+            periodSeconds: 5
+---
+# ClusterIP only: the inspector has no authentication of its own and receives storage
+# credentials from the web server, so nothing outside the cluster may reach it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: inspector
+  namespace: lakehouse
+spec:
+  selector: {app: inspector}
+  ports: [{port: 8090, targetPort: 8090}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: lakehouse
+spec:
+  # Sessions live in the memory of the one web process.
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web}}
+    spec:
+      containers:
+        - name: web
+          image: WEB_IMAGE
+          imagePullPolicy: Never
+          env:
+            - {name: ORIGIN, value: "http://localhost:3000"}
+            - {name: POLARIS_URL, value: "http://polaris:8181"}
+            - {name: POLARIS_REALMS, value: "EXPLORER_REALM_LIST"}
+            - {name: INSPECTOR_URL, value: "http://inspector:8090"}
+            - {name: LAKEHOUSE_CATALOGS, value: "EXPLORER_CATALOG_LIST"}
+          ports: [{containerPort: 3000}]
+          readinessProbe:
+            httpGet: {path: /healthz, port: 3000}
+            periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: lakehouse
+spec:
+  type: NodePort
+  selector: {app: web}
+  ports: [{port: 3000, targetPort: 3000, nodePort: 30300}]

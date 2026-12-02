@@ -1,0 +1,111 @@
+# Postgres (Polaris metastore) and RustFS (S3 object store). Both keep their data on the host,
+# under the directory mounted into the kind node at /lakehouse-data, and run as the host user.
+# RUN_AS_UID / RUN_AS_GID / S3_REGION are replaced by up.sh. Secrets come from the `lakehouse` Secret.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  namespace: lakehouse
+data:
+  10-polaris-schema.sql: |
+    CREATE SCHEMA IF NOT EXISTS polaris_schema;
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: lakehouse
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: postgres}}
+  template:
+    metadata: {labels: {app: postgres}}
+    spec:
+      securityContext: {runAsUser: RUN_AS_UID, runAsGroup: RUN_AS_GID, fsGroup: RUN_AS_GID}
+      containers:
+        - name: postgres
+          image: postgres:18.6
+          env:
+            - {name: POSTGRES_USER, value: postgres}
+            - {name: POSTGRES_DB, value: POLARIS}
+            - {name: PGDATA, value: /var/lib/postgresql/18/docker}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: lakehouse, key: postgres-password}}
+          ports: [{containerPort: 5432}]
+          readinessProbe:
+            exec: {command: [pg_isready, -U, postgres, -d, POLARIS]}
+            periodSeconds: 5
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql}
+            - {name: init, mountPath: /docker-entrypoint-initdb.d}
+            - {name: shm, mountPath: /dev/shm}
+      volumes:
+        - name: data
+          hostPath: {path: /lakehouse-data/postgres, type: Directory}
+        - name: init
+          configMap: {name: postgres-init}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 128Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: lakehouse
+spec:
+  selector: {app: postgres}
+  ports: [{port: 5432, targetPort: 5432}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rustfs
+  namespace: lakehouse
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: rustfs}}
+  template:
+    metadata: {labels: {app: rustfs}}
+    spec:
+      securityContext: {runAsUser: RUN_AS_UID, runAsGroup: RUN_AS_GID, fsGroup: RUN_AS_GID}
+      containers:
+        - name: rustfs
+          image: rustfs/rustfs:1.0.0-beta.8
+          env:
+            - {name: RUSTFS_VOLUMES, value: /data}
+            - {name: RUSTFS_ADDRESS, value: ":9000"}
+            - {name: RUSTFS_CONSOLE_ENABLE, value: "true"}
+            - {name: RUSTFS_CONSOLE_ADDRESS, value: ":9001"}
+            - {name: RUSTFS_REGION, value: S3_REGION}
+            - {name: RUSTFS_OBS_LOG_DIRECTORY, value: /logs}
+            - name: RUSTFS_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: lakehouse, key: rustfs-access-key}}
+            - name: RUSTFS_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: lakehouse, key: rustfs-secret-key}}
+          ports: [{containerPort: 9000}, {containerPort: 9001}]
+          readinessProbe:
+            httpGet: {path: /health, port: 9000}
+            periodSeconds: 5
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: logs, mountPath: /logs}
+      volumes:
+        - name: data
+          hostPath: {path: /lakehouse-data/rustfs, type: Directory}
+        - name: logs
+          emptyDir: {}
+---
+# Named `rustfs` so that the in-cluster endpoint is http://rustfs:9000, as in the Compose stack.
+apiVersion: v1
+kind: Service
+metadata:
+  name: rustfs
+  namespace: lakehouse
+spec:
+  type: NodePort
+  selector: {app: rustfs}
+  ports:
+    - {name: s3, port: 9000, targetPort: 9000, nodePort: 30900}
+    - {name: console, port: 9001, targetPort: 9001, nodePort: 30901}

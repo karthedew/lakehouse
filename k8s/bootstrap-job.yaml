@@ -1,0 +1,34 @@
+# Creates each realm (organization) and its root principal. Safe to re-run: an existing realm is
+# skipped. Every realm gets the same root client ID and secret, from the `lakehouse` Secret.
+# ADMIN_IMAGE is replaced by up.sh.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: polaris-bootstrap
+  namespace: lakehouse
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: bootstrap
+          image: ADMIN_IMAGE
+          imagePullPolicy: Never
+          # BOOTSTRAP_ARGS: one --realm and one --credential per organization, written by up.sh.
+          args:
+            - bootstrap
+BOOTSTRAP_ARGS
+          env:
+            - {name: POLARIS_PERSISTENCE_TYPE, value: relational-jdbc}
+            - {name: POLARIS_PERSISTENCE_RELATIONAL_JDBC_DATABASE_TYPE, value: postgresql}
+            - {name: QUARKUS_OTEL_SDK_DISABLED, value: "true"}
+            - {name: QUARKUS_DATASOURCE_USERNAME, value: postgres}
+            - name: QUARKUS_DATASOURCE_JDBC_URL
+              value: jdbc:postgresql://postgres:5432/POLARIS?currentSchema=polaris_schema
+            - name: QUARKUS_DATASOURCE_PASSWORD
+              valueFrom: {secretKeyRef: {name: lakehouse, key: postgres-password}}
+            - name: ROOT_CLIENT_ID
+              valueFrom: {secretKeyRef: {name: lakehouse, key: root-client-id}}
+            - name: ROOT_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: lakehouse, key: root-client-secret}}

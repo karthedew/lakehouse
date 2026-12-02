@@ -1,0 +1,16 @@
+# Local kind cluster for the lakehouse. Host ports are bound to localhost only and map to the
+# NodePorts of the Polaris and RustFS services. HOST_DATA is replaced by up.sh.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: lakehouse
+nodes:
+  - role: control-plane
+    extraMounts:
+      - hostPath: HOST_DATA
+        containerPath: /lakehouse-data
+    extraPortMappings:
+      - {containerPort: 30181, hostPort: 8181, listenAddress: 127.0.0.1}   # Polaris API
+      - {containerPort: 30182, hostPort: 8182, listenAddress: 127.0.0.1}   # Polaris health + metrics
+      - {containerPort: 30900, hostPort: 9100, listenAddress: 127.0.0.1}   # RustFS S3 API
+      - {containerPort: 30901, hostPort: 9101, listenAddress: 127.0.0.1}   # RustFS web console
+      - {containerPort: 30300, hostPort: 3000, listenAddress: 127.0.0.1}   # Explorer web app

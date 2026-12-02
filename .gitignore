@@ -1,0 +1,18 @@
+# Secrets and generated client settings
+.env
+.env.*
+!.env.example
+k8s/kubeconfig
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Web
+node_modules/
+.svelte-kit/
+build/
+
+# Notebook session caches
+__marimo__/

@@ -1,0 +1,44 @@
+# Helm values for the Polaris chart in ~/repo/polaris/helm/polaris.
+# The image is loaded into the kind node by up.sh, so it is never pulled.
+image:
+  repository: lakehouse/polaris
+  tag: generic-table
+  pullPolicy: Never
+
+service:
+  type: NodePort
+  ports:
+    - name: polaris-http
+      port: 8181
+      nodePort: 30181
+
+managementService:
+  type: NodePort
+  # The chart default is a headless service, which cannot be a NodePort.
+  clusterIP: ""
+  ports:
+    - name: polaris-mgmt
+      port: 8182
+      nodePort: 30182
+
+persistence:
+  type: relational-jdbc
+  relationalJdbc:
+    additionalProperties:
+      currentSchema: polaris_schema
+    secret:
+      name: polaris-persistence
+      username: username
+      password: password
+      jdbcUrl: jdbcUrl
+
+# Polaris signs STS requests to RustFS with these, then vends short-lived, prefix-scoped credentials.
+storage:
+  secret:
+    name: lakehouse
+    awsAccessKeyId: rustfs-access-key
+    awsSecretAccessKey: rustfs-secret-key
+
+features:
+  ENABLE_ICECHUNK_REPOSITORIES: true
+  SKIP_CREDENTIAL_SUBSCOPING_INDIRECTION: false
