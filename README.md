@@ -62,10 +62,8 @@ default `kubectl` context is not changed. `k8s/.env` is `.env` with the RustFS p
 deployment.
 
 ```bash
-# Build and tag the images (needs the Java 21 JDK, see below).
-make -C ~/repo/polaris build-server build-admin
-docker tag apache/polaris:latest lakehouse/polaris:generic-table
-docker tag apache/polaris-admin-tool:latest lakehouse/polaris-admin-tool:generic-table
+./init.sh                                        # .env with generated secrets (or copy .env.example)
+./build-images.sh                                # Polaris server and admin tool, explorer, inspector
 
 k8s/up.sh                                        # cluster, images, Postgres, RustFS, Polaris
 LAKEHOUSE_ENV=k8s/.env uv run bootstrap.py       # bucket, catalog "lakehouse", namespace "demo"
@@ -75,6 +73,13 @@ KUBECONFIG=k8s/kubeconfig kubectl -n lakehouse get pods
 KUBECONFIG=k8s/kubeconfig kubectl -n lakehouse logs deploy/polaris -f
 k8s/down.sh                                      # delete the cluster, keep the data
 ```
+
+`build-images.sh` needs only Docker with buildx: Polaris is compiled inside a container from
+`polaris/Containerfile`, so no JDK is needed on the host. The Polaris source is `~/repo/polaris`
+by default; set `POLARIS_SRC` to another checkout or to a git URL, for example
+`POLARIS_SRC=https://github.com/karthedew/polaris.git#icechunk-generic-table`. The first build
+downloads Polaris's dependencies and is slow; later builds reuse the cache. The Helm chart is
+still read from a local checkout (`POLARIS_CHART`, default `~/repo/polaris/helm/polaris`).
 
 After rebuilding the images, run `k8s/up.sh` again and restart Polaris:
 `KUBECONFIG=k8s/kubeconfig kubectl -n lakehouse rollout restart deploy/polaris`.
